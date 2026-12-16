@@ -172,10 +172,12 @@ st.plotly_chart(fig, width="stretch")
 # Ризик
 with st.expander("⚠️ Учні з відвідуваністю нижче 50%"):
     risk = (
-        f.groupby(["group", "student"])["attended"].mean().mul(100).round(0).reset_index(name="відвідуваність, %")
+        f.groupby(["group", "student"])["attended"].mean().mul(100).round(0)
+        .reset_index(name="відвідуваність, %")
+        .rename(columns={"group": "Група", "student": "Учень"})
     )
     risk = risk[risk["відвідуваність, %"] < 50].sort_values("відвідуваність, %")
-    st.dataframe(risk, hide_index=True, width="stretch") if len(risk) else st.write("Таких немає 🎉")
-
-st.download_button("⬇️ Завантажити дані (CSV)", f.to_csv(index=False).encode("utf-8-sig"),
-                   "attendance.csv", "text/csv")
+    if len(risk):
+        st.dataframe(risk, hide_index=True, width="stretch")
+    else:
+        st.write("Таких немає 🎉")
