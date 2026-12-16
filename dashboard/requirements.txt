@@ -1,0 +1,5 @@
+streamlit>=1.40
+pandas>=2.0
+plotly>=5.20
+gspread>=6.0
+oauth2client>=4.1
