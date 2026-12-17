@@ -30,6 +30,9 @@ ADMIN_CHAT_IDS = ALLOWED_USER_IDS  # для зручності
 TEST_GROUP_IDS = {int(x) for x in os.getenv("TEST_GROUP_IDS", "").split(",") if x.strip()}
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
+# Link на дашборд stremlit
+DASHBOARD_URL = os.getenv("DASHBOARD_URL")
+
 # Ліміт викликів LLM на користувача (в пам’яті, скидається при рестарті)
 user_llm_calls = {}  # user_id -> count today
 MAX_LLM_CALLS_PER_USER = 3
@@ -79,6 +82,8 @@ async def handle_start_command(update: Update, context: ContextTypes.DEFAULT_TYP
             InlineKeyboardButton("📝 Звіт домашніх завдань", callback_data="homework_menu"),
         ]
     ]
+    if DASHBOARD_URL:
+        keyboard.append([InlineKeyboardButton("📈 Дашборд", url=DASHBOARD_URL)])
     reply_markup = InlineKeyboardMarkup(keyboard)
 
     await update.message.reply_text(
