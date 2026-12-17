@@ -22,7 +22,6 @@ st.set_page_config(page_title="Академія CONTACT — аналітика",
 SHEET_NAME = os.environ.get("ATTENDANCE_SHEET_NAME", "attendance")
 YEAR_START = int(os.environ.get("ACADEMIC_YEAR_START", "2025"))
 
-
 # ---------- доступ ----------
 def check_password() -> bool:
     pwd = os.environ.get("DASHBOARD_PASSWORD")
@@ -97,6 +96,12 @@ if df.empty:
 with st.sidebar:
     st.header("Фільтри")
     dmin, dmax = df["date"].min().date(), df["date"].max().date()
+    mode = st.radio(
+        "Режим",
+        ["За період", "Останнє заняття", "Останні 3 заняття"],
+        help="«Останнє заняття» і «Останні 3 заняття» — як у звітах бота: для кожної групи беруться "
+             "останні проведені заняття в межах вибраного періоду.",
+    )
     date_range = st.date_input("Період", (dmin, dmax), min_value=dmin, max_value=dmax)
     teachers = st.multiselect("Викладач", sorted(df["teacher"].unique()))
     groups = st.multiselect("Група", sorted(df["group"].unique()))
@@ -112,9 +117,18 @@ if teachers:
 if groups:
     f = f[f["group"].isin(groups)]
 
+# Режими «останні N занять»: у кожній групі лишаємо N найпізніших проведених дат
+N_LAST = {"Останнє заняття": 1, "Останні 3 заняття": 3}.get(mode)
+if N_LAST:
+    rank = f.groupby("group")["date"].rank(method="dense", ascending=False)
+    f = f[rank <= N_LAST]
+
 if f.empty:
     st.warning("За вибраними фільтрами даних немає.")
     st.stop()
+
+if N_LAST:
+    st.caption(f"Режим: {mode.lower()} кожної групи (у межах вибраного періоду)")
 
 # KPI
 c1, c2, c3, c4 = st.columns(4)
@@ -144,16 +158,17 @@ with right:
                  orientation="h", text="homework", range_x=[0, 100], labels={"homework": "%", "group": ""})
     st.plotly_chart(fig, width="stretch")
 
-# Динаміка
-st.subheader("Динаміка по заняттях")
-trend = (
-    f.groupby(["date", "group"])
-    .agg(attended=("attended", "sum"), total=("attended", "size"))
-    .reset_index()
-)
-fig = px.line(trend, x="date", y="attended", color="group", markers=True,
-              labels={"attended": "Присутніх (кількість)", "date": "Дата", "group": "Група"})
-st.plotly_chart(fig, width="stretch")
+# Динаміка (має сенс, лише якщо є кілька дат)
+if f["date"].nunique() > 1:
+    st.subheader("Динаміка по заняттях")
+    trend = (
+        f.groupby(["date", "group"])
+        .agg(attended=("attended", "sum"), total=("attended", "size"))
+        .reset_index()
+    )
+    fig = px.line(trend, x="date", y="attended", color="group", markers=True,
+                  labels={"attended": "Присутніх (кількість)", "date": "Дата", "group": "Група"})
+    st.plotly_chart(fig, width="stretch")
 
 # Гістограма кількості відвідувань учнів
 st.subheader("Кількість відвідувань кожного учня")
@@ -169,8 +184,25 @@ fig.add_hline(y=per_student["lessons"].max(), line_dash="dot",
               annotation_text=f"Усього занять: {per_student['lessons'].max()}")
 st.plotly_chart(fig, width="stretch")
 
+# Домашні завдання по учнях (як у звіті бота: виконано X з N)
+with st.expander("📝 Домашні завдання по учнях"):
+    hw_pick = st.selectbox("Група для звіту по ДЗ", sorted(f["group"].unique()), key="hw_group")
+    hw = f[(f["group"] == hw_pick) & f["hw"].notna()]
+    if hw.empty:
+        st.info("У цій групі за вибраний режим немає колонок «дз».")
+    else:
+        per_hw = (
+            hw.groupby("student")
+            .agg(done=("hw", lambda s: int(s.astype(bool).sum())), of=("hw", "size"))
+            .reset_index()
+        )
+        per_hw["Виконано"] = per_hw["done"].astype(str) + "/" + per_hw["of"].astype(str)
+        per_hw["ДЗ, %"] = (per_hw["done"] / per_hw["of"] * 100).round(0).astype(int)
+        per_hw = per_hw.sort_values(["ДЗ, %", "student"]).rename(columns={"student": "Учень"})
+        st.dataframe(per_hw[["Учень", "Виконано", "ДЗ, %"]], hide_index=True, width="stretch")
+
 # Ризик
-with st.expander("⚠️ Учні з відвідуваністю нижче 50%"):
+with st.expander("⚠️ Учні з відвідуваністю нижче 50% (у вибраному режимі)"):
     risk = (
         f.groupby(["group", "student"])["attended"].mean().mul(100).round(0)
         .reset_index(name="відвідуваність, %")
@@ -181,3 +213,6 @@ with st.expander("⚠️ Учні з відвідуваністю нижче 50%
         st.dataframe(risk, hide_index=True, width="stretch")
     else:
         st.write("Таких немає 🎉")
+
+st.download_button("⬇️ Завантажити дані (CSV)", f.to_csv(index=False).encode("utf-8-sig"),
+                   "attendance.csv", "text/csv")
